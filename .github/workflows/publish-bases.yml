@@ -1,0 +1,137 @@
+name: Images de base
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - images/*/Dockerfile.base
+      - images/*/Dockerfile.standalone
+      - tests/fixtures/**
+      - tests/check_image_output.py
+      - scripts/check_images.sh
+      - .github/workflows/publish-bases.yml
+  push:
+    branches: [main]
+    paths:
+      - images/*/Dockerfile.base
+      - images/*/Dockerfile.standalone
+      - tests/fixtures/**
+      - tests/check_image_output.py
+      - scripts/check_images.sh
+      - .github/workflows/publish-bases.yml
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.target.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [python, dbt, notebook]
+        target:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    env:
+      JOB_TYPE: ${{ matrix.type }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Tester les images standalone et ONBUILD
+        run: bash scripts/check_images.sh "$JOB_TYPE"
+      - name: Garder les preuves du job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: resultats-${{ matrix.type }}-${{ matrix.target.arch }}
+          path: ${{ runner.temp }}/preuves-${{ matrix.type }}
+          if-no-files-found: warn
+
+  build-for-publishing:
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.target.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [python, dbt, notebook]
+        target:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    env:
+      JOB_TYPE: ${{ matrix.type }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Tester les images standalone et ONBUILD
+        run: bash scripts/check_images.sh "$JOB_TYPE"
+      - name: Garder les preuves du job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: resultats-${{ matrix.type }}-${{ matrix.target.arch }}
+          path: ${{ runner.temp }}/preuves-${{ matrix.type }}
+          if-no-files-found: warn
+      - name: Se connecter à GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publier la version de cette architecture
+        env:
+          ARCH: ${{ matrix.target.arch }}
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          tag="$REGISTRY/$owner/kraken-$JOB_TYPE:$GITHUB_SHA-$ARCH"
+          test "$(docker image inspect --format '{{.Architecture}}' "kraken-$JOB_TYPE:ci")" = "$ARCH"
+          docker tag "kraken-$JOB_TYPE:ci" "$tag"
+          docker push "$tag"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build-for-publishing
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        type: [python, dbt, notebook]
+    env:
+      JOB_TYPE: ${{ matrix.type }}
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-base-${{ matrix.type }}-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Se connecter à GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Regrouper les deux architectures sous les tags du commit et latest
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          image="$REGISTRY/$owner/kraken-$JOB_TYPE"
+          tags=(--tag "$image:$GITHUB_SHA")
+
+          # Une relance d'un ancien run doit conserver le latest de la version actuelle.
+          git fetch --quiet origin main
+          if git diff --quiet HEAD FETCH_HEAD -- "images/$JOB_TYPE" "tests/fixtures/$JOB_TYPE" \
+            tests/check_image_output.py scripts/check_images.sh .github/workflows/publish-bases.yml; then
+            tags+=(--tag "$image:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"

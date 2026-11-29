@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.19
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/home/app/.local/bin:${PATH}"
+
+RUN python -m pip install --no-cache-dir --no-compile papermill==2.7.0 ipykernel==7.4.0
+RUN useradd --create-home --uid 1000 app && install -d -o app -g app /job /job/reports
+WORKDIR /job
+USER app
+
+ONBUILD COPY --chown=app:app \
+    --exclude=.git --exclude=.github --exclude=.venv --exclude=.env --exclude=.env.* \
+    --exclude=**/__pycache__ --exclude=**/.ipynb_checkpoints --exclude=.pytest_cache --exclude=.ruff_cache \
+    --exclude=tests --exclude=reports --exclude=docs --exclude=requirements-dev.txt \
+    --exclude=Dockerfile --exclude=.dockerignore --exclude=.gitignore --exclude=kraken.yml \
+    --exclude=Makefile --exclude=justfile --exclude=README.md \
+    . .
+ONBUILD RUN --mount=type=cache,target=/home/app/.cache/pip,uid=1000,gid=1000 \
+    if [ -f requirements.txt ]; then python -m pip install --user --no-compile -r requirements.txt; fi
+
+CMD ["papermill", "--kernel", "python3", "main.ipynb", "reports/executed.ipynb"]
