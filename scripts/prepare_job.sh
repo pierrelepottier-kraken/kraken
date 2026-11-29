@@ -10,6 +10,9 @@ if [[ "$kind" != python ]]; then
 fi
 
 if [[ -e "$job/kraken.yml" ]]; then
-  python "$scripts/render_dag.py" validate "$job/kraken.yml" >&2
+  output_dir=$(python "$scripts/render_dag.py" validate "$job/kraken.yml" --print-output-dir)
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'scheduled=true\noutput_dir=%s\n' "$output_dir" >> "$GITHUB_OUTPUT"
+  fi
 fi
 printf '%s\n' "$kind"

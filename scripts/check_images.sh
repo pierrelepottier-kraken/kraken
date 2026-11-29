@@ -28,15 +28,20 @@ docker build --tag "$base" \
   --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
   - < "$recipes/Dockerfile.base"
 
-for mode in standalone base; do
-  image="kraken-$job_type-$mode-job:ci"
+build_job() {
+  local mode=$1 image=$2
+  shift 2
   if [[ "$mode" == standalone ]]; then
-    docker build --tag "$image" --file - "$context" < "$recipes/Dockerfile.standalone"
+    docker build --tag "$image" --file - "$@" "$context" < "$recipes/Dockerfile.standalone"
   else
     printf 'FROM %s\n' "$base" | docker build --file - \
-      --build-arg BUILDKIT_SYNTAX=docker/dockerfile:1.19 --tag "$image" "$context"
+      --build-arg BUILDKIT_SYNTAX=docker/dockerfile:1.19 --tag "$image" "$@" "$context"
   fi
+}
 
+for mode in standalone base; do
+  image="kraken-$job_type-$mode-job:ci"
+  build_job "$mode" "$image"
   test "$(docker run --rm --entrypoint id "$image" -u)" -eq 1000
   folder="$proofs/$mode"
   mkdir -p "$folder"
@@ -53,4 +58,19 @@ for mode in standalone base; do
   docker run --rm -i --entrypoint python \
     --volume "$PWD/tests/check_image_output.py:/verify.py:ro" \
     "$image" /verify.py "$job_type" < "$folder/${output##*/}"
+
+  if [[ "$job_type" == python ]]; then
+    volume_image="kraken-python-$mode-job:ci-volume"
+    build_job "$mode" "$volume_image" --build-arg KRAKEN_OUTPUT_DIR=/resultats
+    test "$(docker run --rm --entrypoint id "$volume_image" -u)" -eq 1000
+    volume=$(docker volume create)
+    trap 'docker volume rm "$volume" >/dev/null' EXIT
+    docker run --rm --mount "type=volume,source=$volume,target=/resultats" \
+      --env OUTPUT_DIR=/resultats "$volume_image"
+    docker run --rm --mount "type=volume,source=$volume,target=/resultats,readonly" \
+      --volume "$PWD/tests/check_image_output.py:/verify.py:ro" --entrypoint sh \
+      "$volume_image" -c 'python /verify.py python < /resultats/stations.parquet'
+    docker volume rm "$volume" >/dev/null
+    trap - EXIT
+  fi
 done

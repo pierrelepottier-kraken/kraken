@@ -11,6 +11,13 @@
     "timeout_minutes": { "type": "integer", "minimum": 1, "default": 60 },
     "env": {
       "type": "object",
+      "properties": {
+        "OUTPUT_DIR": {
+          "type": "string",
+          "format": "output-directory",
+          "description": "Dossier absolu du conteneur réservé aux fichiers produits par le job."
+        }
+      },
       "propertyNames": { "type": "string", "minLength": 1, "pattern": "^[^=\\u0000]+$" },
       "additionalProperties": { "type": "string", "pattern": "^[^\\u0000]*$" },
       "default": {}
