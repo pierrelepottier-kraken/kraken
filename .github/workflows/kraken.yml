@@ -2,6 +2,10 @@ name: kraken
 
 on:
   workflow_call:
+    secrets:
+      KRAKEN_DEPLOY_KEY:
+        description: Clé SSH en écriture sur le dépôt deployments.
+        required: false
 
 permissions:
   contents: read
@@ -9,39 +13,57 @@ permissions:
 jobs:
   lint-test:
     runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.job.outputs.kind }}
+      scheduled: ${{ steps.job.outputs.scheduled }}
     steps:
-      - name: Check out the caller repository
-        uses: actions/checkout@v7
-
-      - name: Print the commit SHA
-        run: echo "$GITHUB_SHA"
-
-      - name: Set up Python 3.12 and the pip cache
-        uses: actions/setup-python@v7
+      - name: Récupérer le dépôt du job
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          python-version: "3.12"
+          persist-credentials: false
+      - name: Localiser la plateforme à la révision du workflow appelé
+        id: platform
+        uses: $/.github/actions/platform
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
           cache: pip
           cache-dependency-path: |
-            requirements-dev.txt
-            requirements.txt
-
-      - name: Set up just
+            requirements*.txt
+      - name: Détecter le job et valider son manifeste
+        id: job
+        working-directory: ${{ runner.temp }}
+        env:
+          KRAKEN: ${{ steps.platform.outputs.root }}
+        run: |
+          python -m pip install -r "$KRAKEN/scripts/requirements-deploy.txt"
+          kind=$(bash "$KRAKEN/scripts/prepare_job.sh" "$GITHUB_WORKSPACE")
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          if [[ -f "$GITHUB_WORKSPACE/kraken.yml" ]]; then
+            echo 'scheduled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Installer just pour les dépôts qui fournissent leurs recettes
+        if: hashFiles('justfile') != ''
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: "1.59.0"
-
-      - name: Install development dependencies
-        run: just install
-
-      - name: Lint Python code
-        run: just lint
-
-      - name: Run tests and generate the JUnit report
-        run: just test
-
-      - name: Upload the test report even on failure
-        if: always()
-        uses: actions/upload-artifact@v7
+          just-version: '1.59.0'
+      - name: Vérifier le job avec ses recettes du lab
+        if: hashFiles('justfile') != ''
+        run: |
+          just install
+          just lint
+          just test
+      - name: Vérifier le job Python sans justfile
+        if: hashFiles('justfile') == ''
+        run: |
+          requirements=(-r requirements.txt)
+          if [[ -f requirements-dev.txt ]]; then requirements+=(-r requirements-dev.txt); fi
+          python -m pip install ruff pytest "${requirements[@]}"
+          python -m ruff check .
+          python -m pytest -q --junitxml=reports/junit.xml
+      - name: Conserver le rapport de tests
+        if: ${{ !cancelled() && hashFiles('reports/junit.xml') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit
           path: reports/junit.xml
@@ -49,30 +71,92 @@ jobs:
   build-push:
     needs: lint-test
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.tag }}
     permissions:
       contents: read
       packages: write
     steps:
-      - name: Check out the caller repository
-        uses: actions/checkout@v7
-
-      - name: Prepare the lowercase image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
-      - name: Log in to GHCR on a push to main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: platform
+        uses: $/.github/actions/platform
+      - name: Choisir le Dockerfile et le tag du job
+        id: image
+        env:
+          KRAKEN: ${{ steps.platform.outputs.root }}
+          KIND: ${{ needs.lint-test.outputs.kind }}
+        run: |
+          file="$KRAKEN/images/$KIND/Dockerfile.standalone"
+          if [[ -f Dockerfile ]]; then file="$GITHUB_WORKSPACE/Dockerfile"; fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          echo "tag=ghcr.io/$repo:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Se connecter à GHCR sur main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build the image and publish only on main
+      - name: Construire le job et publier uniquement sur main
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: ${{ steps.image.outputs.file }}
+          platforms: linux/amd64,linux/arm64
+          build-args: BUILDKIT_SYNTAX=docker/dockerfile:1.19
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          tags: ${{ steps.image.outputs.tag }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+  deploy:
+    needs: [lint-test, build-push]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.lint-test.outputs.scheduled == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: kraken-deploy-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: platform
+        uses: $/.github/actions/platform
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Générer le DAG pour l’image publiée
+        working-directory: ${{ runner.temp }}
+        env:
+          KRAKEN: ${{ steps.platform.outputs.root }}
+          IMAGE: ${{ needs.build-push.outputs.image }}
+        run: |
+          python -m pip install -r "$KRAKEN/scripts/requirements-deploy.txt"
+          job=${GITHUB_REPOSITORY#*/}
+          python "$KRAKEN/scripts/render_dag.py" render "$GITHUB_WORKSPACE/kraken.yml" --job "$job" \
+            --image "$IMAGE" --output "$RUNNER_TEMP/$job.py"
+      - name: Envoyer le DAG dans deployments
+        working-directory: ${{ runner.temp }}
+        env:
+          KRAKEN: ${{ steps.platform.outputs.root }}
+          KRAKEN_DEPLOY_KEY: ${{ secrets.KRAKEN_DEPLOY_KEY }}
+        run: |
+          head=$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Un commit plus récent est sur main, ce déploiement est ignoré."
+            exit 0
+          fi
+          : "${KRAKEN_DEPLOY_KEY:?Configurer le secret Actions KRAKEN_DEPLOY_KEY dans le dépôt de job.}"
+          install -d -m 700 "$HOME/.ssh"
+          curl --fail --silent --show-error --retry 2 "https://api.github.com/meta" \
+            | jq -er '.ssh_keys[] | "github.com " + .' >> "$HOME/.ssh/known_hosts"
+          dag="$RUNNER_TEMP/${GITHUB_REPOSITORY#*/}.py"
+          bash "$KRAKEN/scripts/publish_dag.sh" "$dag" "git@github.com:$GITHUB_REPOSITORY_OWNER/deployments.git" "$GITHUB_SHA"
