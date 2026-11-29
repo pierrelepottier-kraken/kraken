@@ -1,7 +1,7 @@
 """Valide le manifeste d'un dépôt de job et génère son DAG Airflow."""
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 
@@ -19,6 +19,15 @@ def is_cron(value) -> bool:
     return not isinstance(value, str) or croniter.is_valid(value, strict=True)
 
 
+@FORMATS.checks("output-directory")
+def is_output_directory(value) -> bool:
+    if not isinstance(value, str):
+        return True  # Le schéma vérifie le type.
+    path = PurePosixPath(value)
+    return (path.is_absolute() and len(path.parts) > 1 and ".." not in path.parts
+            and not any(char in value for char in "\0\r\n"))
+
+
 def load_manifest(path: Path) -> dict:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -26,7 +35,11 @@ def load_manifest(path: Path) -> dict:
         raise ValueError(f"{error.json_path} : {error.message}")
 
     defaults = {key: prop["default"] for key, prop in schema["properties"].items() if "default" in prop}
-    return defaults | manifest
+    config = defaults | manifest
+    if "OUTPUT_DIR" in config["env"]:
+        value = config["env"]["OUTPUT_DIR"]
+        config["env"]["OUTPUT_DIR"] = str(PurePosixPath("/" + value.lstrip("/")))
+    return config
 
 
 def render_dag(manifest: dict, job: str, image: str) -> str:
@@ -38,10 +51,11 @@ def render_dag(manifest: dict, job: str, image: str) -> str:
     sha = image.rsplit(":", 1)[1]
     imports = ""
     mount = ""
-    if manifest["env"].get("OUTPUT_DIR") == "/job/output":
+    output_dir = manifest["env"].get("OUTPUT_DIR")
+    if output_dir is not None:
         imports = "from docker.types import Mount\n"
         volume = f"kraken-{job}-output"
-        mount = f'        mounts=[Mount(target="/job/output", source={volume!r}, type="volume")],\n'
+        mount = f'        mounts=[Mount(target=literal({output_dir!r}), source={volume!r}, type="volume")],\n'
 
     return f'''# Généré par Kraken à partir du manifeste du dépôt {job}.
 from datetime import datetime, timedelta, timezone
@@ -77,6 +91,7 @@ def main() -> int:
     modes = parser.add_subparsers(dest="mode", required=True)
     validate = modes.add_parser("validate", help="vérifier un manifeste avant la fusion")
     validate.add_argument("manifest", type=Path)
+    validate.add_argument("--print-output-dir", action="store_true", help="afficher le chemin de sortie pour le build")
     render = modes.add_parser("render", help="générer le DAG d'un job")
     render.add_argument("manifest", type=Path)
     render.add_argument("--job", required=True)
@@ -85,7 +100,9 @@ def main() -> int:
     args = parser.parse_args()
     try:
         manifest = load_manifest(args.manifest)
-        if args.mode == "render":
+        if args.mode == "validate" and args.print_output_dir:
+            print(manifest["env"].get("OUTPUT_DIR", ""))
+        elif args.mode == "render":
             code = render_dag(manifest, args.job, args.image)
             args.output.write_text(code, encoding="utf-8")
     except (OSError, ValueError, yaml.YAMLError) as error:

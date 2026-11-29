@@ -5,11 +5,15 @@
 3. La CI traduit le manifeste en DAG et pousse `kraken-bootstrap.py` dans `deployments/main` avec sa clé SSH. Le DAG contient le tag exact de l’image.
 4. Sur le Mac, Docker Desktop doit tourner. Depuis le dépôt `kraken`, lancer `docker compose -f airflow/docker-compose.yml up -d --build`. Le service `git-sync` surveille `deployments/main` toutes les 30 secondes. Airflow charge le DAG et le planifie automatiquement. [Airflow local](http://localhost:8080)
 
-Le manifeste des stations prévoit un run quotidien à **6 h UTC**. En cas d’échec, Airflow peut réessayer deux fois, à cinq minutes d’intervalle. Chaque tentative dispose de trente minutes. `OUTPUT_DIR=/job/output` conserve le résultat dans le volume Docker `kraken-kraken-bootstrap-output`. Chaque run réussi remplace `stations.parquet`.
+Le manifeste des stations prévoit un run quotidien à **6 h UTC**. En cas d’échec, Airflow peut réessayer deux fois, à cinq minutes d’intervalle. Chaque tentative dispose de trente minutes.
+
+Pour choisir où le job écrit son Parquet, modifier `env.OUTPUT_DIR` dans le `kraken.yml` des stations. Donner un dossier absolu du conteneur réservé aux résultats, par exemple `/resultats`. Au prochain déploiement, la recette Python de Kraken prépare ce dossier et Airflow y monte le volume `kraken-kraken-bootstrap-output`. Le volume garde son nom et son contenu quand le chemin change. Chaque run réussi remplace `stations.parquet`.
+
+Si un autre job Python utilise un Dockerfile indépendant des images Kraken, sa recette reçoit le même argument de build `KRAKEN_OUTPUT_DIR`. Elle doit y préparer un dossier accessible en écriture à son utilisateur.
 
 ## Vérifier une exécution
 
-- Dans Airflow, ouvrir `kraken-bootstrap`, puis le run et les logs de la tâche `run_job`. Le tag de l’image correspond au commit du job. La dernière ligne du programme indique `Written: /job/output/stations.parquet`.
+- Dans Airflow, ouvrir `kraken-bootstrap`, puis le run et les logs de la tâche `run_job`. Le tag de l’image correspond au commit du job. La ligne `Written:` indique le chemin du Parquet dans le dossier choisi.
 - Pour lire le fichier sur le Mac après le run, lancer ces commandes depuis le dépôt `kraken-bootstrap`. Utiliser le SHA affiché par le run si `HEAD` a avancé.
 
 ```bash

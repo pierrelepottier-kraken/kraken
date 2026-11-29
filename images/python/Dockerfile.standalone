@@ -18,5 +18,16 @@ COPY --chown=app:app \
     --exclude=Makefile --exclude=justfile --exclude=README.md \
     . .
 
+ARG KRAKEN_OUTPUT_DIR
+# Un volume neuf reprend les droits du répertoire de l'image à son premier montage.
+RUN set -eu; dir="${KRAKEN_OUTPUT_DIR:-}"; \
+    if [ -n "$dir" ]; then \
+        [ "$(/usr/bin/realpath -m -- "$dir")" = "$dir" ] || { echo "Chemin de sortie invalide : $dir" >&2; exit 1; }; \
+        if [ ! -e "$dir" ]; then /usr/bin/install -d -o app -g app -- "$dir"; fi; \
+        if [ -z "$(/usr/bin/find "$dir" -maxdepth 0 -type d -user app -perm -0700 -empty -print)" ]; then \
+            echo "Le dossier de sortie doit être vide et accessible à app : $dir" >&2; exit 1; \
+        fi; \
+    fi
+
 USER app
 CMD ["python", "-m", "app.main"]

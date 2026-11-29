@@ -44,6 +44,12 @@ class ManifestTests(unittest.TestCase):
             {"schedule": "0 6 * * *", "timeout_minutes": 1.5},
             {"schedule": "0 6 * * *", "env": {"PORT": 5432}},
             {"schedule": "0 6 * * *", "env": {"BAD=KEY": "value"}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": ""}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "sorties"}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/"}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/resultats/../app"}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/resultats\nautre=1"}},
+            {"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/resultats\0"}},
         ]:
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.manifest(fields)
@@ -64,6 +70,18 @@ class ManifestTests(unittest.TestCase):
         self.assertIn("execution_timeout=timedelta(minutes=42)", code)
         self.assertIn(f"environment=literal({env!r})", code)
         self.assertIn("source='kraken-stations-output'", code)
+
+    def test_image_and_mount_use_same_output_directory(self):
+        for path in ["/job/output", "/resultats", "/autre dossier/stations/", "/sortie d'été/{{ ds }}.env"]:
+            with self.subTest(path=path):
+                config = self.manifest({"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": path}})
+                args = [sys.executable, str(RENDERER), "validate", str(self.path), "--print-output-dir"]
+                build_dir = subprocess.check_output(args, text=True).rstrip("\n")
+                self.assertEqual(build_dir, path.rstrip("/"))
+                self.assertEqual(config["env"]["OUTPUT_DIR"], build_dir)
+                dag = render_dag(config, "stations", IMAGE)
+                ast.parse(dag)
+                self.assertIn(f"Mount(target=literal({build_dir!r}), source='kraken-stations-output'", dag)
 
     def test_cli_rejects_floating_image_without_replacing_the_dag(self):
         self.path.write_text('schedule: "0 6 * * *"\n', encoding="utf-8")
