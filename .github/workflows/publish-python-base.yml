@@ -1,0 +1,67 @@
+name: Base Python
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - images/python/Dockerfile.base
+      - scripts/check_python_base.sh
+      - .github/workflows/publish-python-base.yml
+  push:
+    branches: [main]
+    paths:
+      - images/python/Dockerfile.base
+      - scripts/check_python_base.sh
+      - .github/workflows/publish-python-base.yml
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Tester la base avec le job des stations
+        run: bash scripts/check_python_base.sh
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-python-base-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Tester la base avec le job des stations
+        run: bash scripts/check_python_base.sh
+      - name: Se connecter à GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publier la base testée
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          image="$REGISTRY/$owner/kraken-python"
+          docker tag kraken-python:ci "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+
+          # Une relance d'un ancien run ne doit pas remplacer une base plus récente.
+          git fetch --quiet origin main
+          if git diff --quiet HEAD FETCH_HEAD -- images/python/Dockerfile.base scripts/check_python_base.sh .github/workflows/publish-python-base.yml; then
+            docker tag kraken-python:ci "$image:latest"
+            docker push "$image:latest"
+          fi
