@@ -1,0 +1,16 @@
+name: Fichiers de la plateforme Kraken
+description: Localise les scripts et recettes livrés avec cette révision du workflow.
+outputs:
+  root:
+    description: Racine de Kraken, hors du dépôt de job.
+    value: ${{ steps.locate.outputs.root }}
+runs:
+  using: composite
+  steps:
+    - id: locate
+      shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+      run: |
+        root=$(cd "$ACTION_DIR/../../.." && pwd)
+        echo "root=$root" >> "$GITHUB_OUTPUT"

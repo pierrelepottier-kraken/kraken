@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifeste de planification Kraken",
+  "type": "object",
+  "required": ["schedule"],
+  "additionalProperties": false,
+  "properties": {
+    "schedule": { "type": "string", "format": "cron" },
+    "retries": { "type": "integer", "minimum": 0, "default": 0 },
+    "retry_delay_minutes": { "type": "integer", "minimum": 1, "default": 5 },
+    "timeout_minutes": { "type": "integer", "minimum": 1, "default": 60 },
+    "env": {
+      "type": "object",
+      "propertyNames": { "type": "string", "minLength": 1, "pattern": "^[^=\\u0000]+$" },
+      "additionalProperties": { "type": "string", "pattern": "^[^\\u0000]*$" },
+      "default": {}
+    }
+  }
+}
