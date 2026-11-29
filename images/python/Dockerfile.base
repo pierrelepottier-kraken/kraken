@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.19
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/home/app/.local/bin:${PATH}"
+
+RUN useradd --create-home --uid 1000 app && install -d -o app -g app /job
+WORKDIR /job
+USER app
+
+# Docker exécute ces instructions quand un job utilise cette base avec FROM.
+ONBUILD COPY requirements.txt .
+ONBUILD RUN python -m pip install --user --no-cache-dir --no-compile -r requirements.txt
+ONBUILD COPY --chown=app:app \
+    --exclude=.git --exclude=.github --exclude=.venv --exclude=.env --exclude=.env.* \
+    --exclude=**/__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache \
+    --exclude=tests --exclude=reports --exclude=docs --exclude=requirements-dev.txt \
+    --exclude=Dockerfile --exclude=.dockerignore --exclude=.gitignore --exclude=kraken.yml \
+    --exclude=Makefile --exclude=justfile --exclude=README.md \
+    . .
+
+CMD ["python", "-m", "app.main"]
