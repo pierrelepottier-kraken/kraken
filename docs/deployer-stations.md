@@ -22,6 +22,8 @@ docker run --rm --entrypoint python \
 
 Avec le CSV du lab, on retrouve sept stations. Quinconces est vide, Gare Saint-Jean est pleine et Mériadeck est écartée car sa capacité est nulle.
 
+Pour retrouver le premier déploiement, suivre le commit `7a0e95b` depuis le rapport des cinq tests jusqu’au tag de l’image dans le DAG. [Run GitHub Actions](https://github.com/pierrelepottier-kraken/kraken-bootstrap/actions/runs/46308496359) · [Rapport JUnit](https://github.com/pierrelepottier-kraken/kraken-bootstrap/actions/runs/46308496359/artifacts/15328699052) · [DAG publié par la CI](https://github.com/pierrelepottier-kraken/deployments/blob/168820d88cbd928752345d94dd7996a6d9abf87f/kraken-bootstrap.py)
+
 ## Revenir à la version précédente
 
 Dans `deployments`, ouvrir une PR avec un `git revert` du commit de déploiement à annuler. Après fusion, `git-sync` récupère l’ancienne définition. Si le job avait déjà été déployé, le prochain run utilise le SHA d’image précédent. Le Parquet est mis à jour lorsqu’un run aboutit.
