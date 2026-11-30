@@ -12,5 +12,5 @@
 
 **En solo**
 
-- Je m’occupe des jobs, des tests et de la plateforme. J’ouvre une PR, je relis mes changements et je vérifie le résultat avant de fusionner.
+- Je travaille seul, donc j’ouvre une PR et j’utilise le bypass de revue pour la fusionner. Je relis le diff et j’attends que les tests obligatoires passent.
 - J’ai quand même Codex en copilot.
