@@ -5,7 +5,7 @@ job_type=${1:?Préciser python, dbt ou notebook}
 case "$job_type" in
   python)
     # Version du lab utilisée comme exemple, même si le dépôt de job évolue ensuite.
-    context='https://github.com/pierrelepottier-kraken/kraken-bootstrap.git#74613fe8d1736f0dfb7ebbaf9ade2f2c38b35759'
+    context='https://github.com/pierrelepottier-kraken/stations-python.git#74613fe8d1736f0dfb7ebbaf9ade2f2c38b35759'
     output=output/stations.parquet
     ;;
   dbt) context=tests/fixtures/dbt; output=target/run_results.json ;;
