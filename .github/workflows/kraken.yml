@@ -169,6 +169,7 @@ jobs:
         env:
           KRAKEN: ${{ steps.platform.outputs.root }}
           KRAKEN_DEPLOY_KEY: ${{ secrets.KRAKEN_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           head=$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin refs/heads/main | cut -f1)
           if [[ "$head" != "$GITHUB_SHA" ]]; then
@@ -177,7 +178,7 @@ jobs:
           fi
           : "${KRAKEN_DEPLOY_KEY:?Configurer le secret Actions KRAKEN_DEPLOY_KEY dans le dépôt de job.}"
           install -d -m 700 "$HOME/.ssh"
-          curl --fail --silent --show-error --retry 2 "https://api.github.com/meta" \
+          curl --fail --silent --show-error --retry 2 --oauth2-bearer "$GH_TOKEN" "https://api.github.com/meta" \
             | jq -er '.ssh_keys[] | "github.com " + .' >> "$HOME/.ssh/known_hosts"
           dag="$RUNNER_TEMP/${GITHUB_REPOSITORY#*/}.py"
           bash "$KRAKEN/scripts/publish_dag.sh" "$dag" "git@github.com:$GITHUB_REPOSITORY_OWNER/deployments.git" "$GITHUB_SHA"
