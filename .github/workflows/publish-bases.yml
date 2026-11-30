@@ -3,13 +3,6 @@ name: Images de base
 on:
   pull_request:
     branches: [main]
-    paths:
-      - images/*/Dockerfile.base
-      - images/*/Dockerfile.standalone
-      - tests/fixtures/**
-      - tests/check_image_output.py
-      - scripts/check_images.sh
-      - .github/workflows/publish-bases.yml
   push:
     branches: [main]
     paths:

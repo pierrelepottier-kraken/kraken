@@ -1,0 +1,5 @@
+dbt-core==1.11.17
+dbt-duckdb==1.11.1
+duckdb==1.4.5
+sqlfluff==4.5.0
+sqlfluff-templater-dbt==4.5.0

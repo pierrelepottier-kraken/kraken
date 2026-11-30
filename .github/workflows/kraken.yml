@@ -28,9 +28,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-          cache: pip
+          cache: ${{ hashFiles('requirements*.txt', 'dbt_project.yml', 'main.ipynb') != '' && 'pip' || '' }}
           cache-dependency-path: |
             requirements*.txt
+            dbt_project.yml
+            main.ipynb
       - name: Détecter le job et valider son manifeste
         id: job
         working-directory: ${{ runner.temp }}
@@ -41,18 +43,18 @@ jobs:
           kind=$(bash "$KRAKEN/scripts/prepare_job.sh" "$GITHUB_WORKSPACE")
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - name: Installer just pour les dépôts qui fournissent leurs recettes
-        if: hashFiles('justfile') != ''
+        if: steps.job.outputs.kind == 'python' && hashFiles('justfile') != ''
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.59.0'
       - name: Vérifier le job avec ses recettes du lab
-        if: hashFiles('justfile') != ''
+        if: steps.job.outputs.kind == 'python' && hashFiles('justfile') != ''
         run: |
           just install
           just lint
           just test
       - name: Vérifier le job Python sans justfile
-        if: hashFiles('justfile') == ''
+        if: steps.job.outputs.kind == 'python' && hashFiles('justfile') == ''
         run: |
           requirements=(-r requirements.txt)
           if [[ -f requirements-dev.txt ]]; then requirements+=(-r requirements-dev.txt); fi
@@ -60,11 +62,28 @@ jobs:
           python -m ruff check .
           python -m pytest -q --junitxml=reports/junit.xml
       - name: Conserver le rapport de tests
-        if: ${{ !cancelled() && hashFiles('reports/junit.xml') != '' }}
+        if: ${{ !cancelled() && steps.job.outputs.kind == 'python' && hashFiles('reports/junit.xml') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit
           path: reports/junit.xml
+      - name: Vérifier le job dbt ou notebook
+        id: data
+        if: steps.job.outputs.kind == 'dbt' || steps.job.outputs.kind == 'notebook'
+        env:
+          KRAKEN: ${{ steps.platform.outputs.root }}
+          KIND: ${{ steps.job.outputs.kind }}
+        run: bash "$KRAKEN/scripts/check_data_job.sh" "$KIND" "$RUNNER_TEMP/kraken-artifacts"
+      - name: Conserver les résultats dbt ou le notebook exécuté
+        if: ${{ !cancelled() && (steps.data.outcome == 'success' || steps.data.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.job.outputs.kind }}
+          path: |
+            ${{ runner.temp }}/kraken-artifacts/${{ steps.job.outputs.kind }}/run_results.json
+            ${{ runner.temp }}/kraken-artifacts/${{ steps.job.outputs.kind }}/manifest.json
+            ${{ runner.temp }}/kraken-artifacts/${{ steps.job.outputs.kind }}/executed.ipynb
+          if-no-files-found: ${{ steps.data.outcome == 'success' && 'error' || 'ignore' }}
 
   build-push:
     needs: lint-test

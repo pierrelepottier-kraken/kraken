@@ -1,0 +1,4 @@
+papermill==2.7.0
+ipykernel==7.4.0
+nbqa==1.10.0
+ruff==0.14.3
