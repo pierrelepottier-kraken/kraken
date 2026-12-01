@@ -1,3 +1,0 @@
-# Ancien point d’entrée du lab.
-include:
-  - docker-compose.yml
