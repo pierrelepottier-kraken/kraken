@@ -86,7 +86,7 @@ class ManifestTests(unittest.TestCase):
     def test_dev_and_prod_use_identical_immutable_image_but_separate_volumes(self):
         manifest = self.manifest({"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/job/output"}})
         image = IMAGE + "@sha256:" + "b" * 64
-        for stage, volume in (("dev", "kraken-stations-dev-output"), ("prod", "kraken-stations-output")):
+        for stage, volume in (("dev", "kraken-stations-dev-output"), ("prod", "kraken-stations-output-prod")):
             with self.subTest(stage=stage):
                 dag = render_dag(manifest, "stations", image, stage)
                 ast.parse(dag)
