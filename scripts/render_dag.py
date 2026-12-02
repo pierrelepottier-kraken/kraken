@@ -42,19 +42,28 @@ def load_manifest(path: Path) -> dict:
     return config
 
 
-def render_dag(manifest: dict, job: str, image: str) -> str:
+def render_dag(manifest: dict, job: str, image: str, stage: str | None = None) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", job):
         raise ValueError("nom de dépôt invalide")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*:[a-f0-9]{40}", image):
+    if stage not in (None, "dev", "prod"):
+        raise ValueError("environnement attendu : dev ou prod")
+    image_match = re.fullmatch(
+        r"[a-z0-9][a-z0-9./:_-]*:(?P<sha>[a-f0-9]{40})(?:@sha256:(?P<digest>[a-f0-9]{64}))?", image
+    )
+    if not image_match:
         raise ValueError("l'image doit être taguée avec le SHA complet du commit")
+    if stage and not image_match["digest"]:
+        raise ValueError("le digest sha256 de l’image publiée est obligatoire en dev et en prod")
 
-    sha = image.rsplit(":", 1)[1]
+    dag_id = f"{job}-{stage}" if stage else job
+    sha = image_match["sha"]
+    tags = f'["kraken", {sha!r}]' if stage is None else repr(["kraken", stage, f"commit:{sha}"])
     imports = ""
     mount = ""
     output_dir = manifest["env"].get("OUTPUT_DIR")
     if output_dir is not None:
         imports = "from docker.types import Mount\n"
-        volume = f"kraken-{job}-output"
+        volume = f"kraken-{job}-dev-output" if stage == "dev" else f"kraken-{job}-output"
         mount = f'        mounts=[Mount(target=literal({output_dir!r}), source={volume!r}, type="volume")],\n'
 
     return f'''# Généré par Kraken à partir du manifeste du dépôt {job}.
@@ -64,13 +73,13 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.sdk import DAG, literal
 {imports}
 with DAG(
-    dag_id={job!r},
+    dag_id={dag_id!r},
     schedule={manifest["schedule"]!r},
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
     catchup=False,
     max_active_runs=1,
     is_paused_upon_creation=False,
-    tags=["kraken", {sha!r}],
+    tags={tags},
 ) as dag:
     DockerOperator(
         task_id="run_job",
@@ -96,6 +105,7 @@ def main() -> int:
     render.add_argument("manifest", type=Path)
     render.add_argument("--job", required=True)
     render.add_argument("--image", required=True)
+    render.add_argument("--stage", choices=("dev", "prod"))
     render.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     try:
@@ -103,7 +113,7 @@ def main() -> int:
         if args.mode == "validate" and args.print_output_dir:
             print(manifest["env"].get("OUTPUT_DIR", ""))
         elif args.mode == "render":
-            code = render_dag(manifest, args.job, args.image)
+            code = render_dag(manifest, args.job, args.image, args.stage)
             args.output.write_text(code, encoding="utf-8")
     except (OSError, ValueError, yaml.YAMLError) as error:
         print(f"kraken: {args.manifest}: {error}", file=sys.stderr)

@@ -5,7 +5,12 @@ import time
 import unittest
 from pathlib import Path
 
+from scripts.render_dag import render_dag
+
 PUBLISH = Path(__file__).resolve().parents[1] / "scripts" / "publish_dag.sh"
+SOURCE_SHA = "a" * 40
+IMAGE = "ghcr.io/demo/stations:" + SOURCE_SHA
+MANIFEST = {"schedule": "0 6 * * *", "retries": 2, "retry_delay_minutes": 5, "timeout_minutes": 30, "env": {}}
 
 
 class PublishDagTests(unittest.TestCase):
@@ -63,6 +68,55 @@ class PublishDagTests(unittest.TestCase):
                 (self.root / "continue").touch()
             output = process.communicate(timeout=20)[0]
         return process.returncode, output
+
+    def stage_command(self, stage, digest="b"):
+        dag = self.root / f"stations-{stage}.py"
+        image = IMAGE + "@sha256:" + digest * 64
+        dag.write_text(render_dag(MANIFEST, "stations", image, stage))
+        return ["bash", str(PUBLISH), str(dag), str(self.remote), SOURCE_SHA, stage]
+
+    def test_migration_keeps_legacy_until_prod_and_removes_it_atomically(self):
+        old_dag = render_dag(MANIFEST, "stations", IMAGE)
+        self.write_remote("stations.py", old_dag)
+        prod = self.stage_command("prod")
+        denied = subprocess.run(prod, env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertIn("Promotion refusée", denied.stderr)
+
+        dev = self.stage_command("dev")
+        subprocess.run(dev, env=self.env, capture_output=True, check=True)
+        before = self.git("rev-parse", "main", cwd=self.remote)
+        self.assertEqual(self.git("show", "main:stations.py", cwd=self.remote), old_dag.strip())
+        self.assertEqual(self.git("show", "main:dags/dev/stations-dev.py", cwd=self.remote), Path(dev[2]).read_text().strip())
+        for _ in range(2):
+            subprocess.run(prod, env=self.env, capture_output=True, check=True)
+        self.assertEqual(self.git("rev-parse", "main^", cwd=self.remote), before)
+        files = self.git("ls-tree", "-r", "--name-only", "main", cwd=self.remote).splitlines()
+        self.assertCountEqual(files, ["other.py", "dags/dev/stations-dev.py", "dags/prod/stations-prod.py"])
+
+    def test_promotion_rejects_different_digest_for_same_commit(self):
+        subprocess.run(self.stage_command("dev"), env=self.env, capture_output=True, check=True)
+        result = subprocess.run(self.stage_command("prod", "c"), env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Promotion refusée", result.stderr)
+
+    def test_concurrent_dev_update_cancels_pending_promotion(self):
+        subprocess.run(self.stage_command("dev"), env=self.env, capture_output=True, check=True)
+        self.git("pull", "--ff-only", cwd=self.writer)
+        self.command = self.stage_command("prod")
+        newer = Path(self.stage_command("dev", "c")[2]).read_text()
+        status, output = self.publish_during_update("dags/dev/stations-dev.py", newer)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("Promotion refusée", output)
+        self.assertNotIn("dags/prod/", self.git("ls-tree", "-r", "--name-only", "main", cwd=self.remote))
+
+    def test_does_not_remove_unmanaged_legacy_dag(self):
+        self.write_remote("stations.py", "# DAG écrit à la main\n")
+        subprocess.run(self.stage_command("dev"), env=self.env, capture_output=True, check=True)
+        result = subprocess.run(self.stage_command("prod"), env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Migration interrompue", result.stderr)
+        self.assertEqual(self.git("show", "main:stations.py", cwd=self.remote), "# DAG écrit à la main")
 
     def test_repeat_publish_makes_one_commit(self):
         for _ in range(2):
