@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="744" viewBox="0 0 640 744" role="img" aria-labelledby="titre description">
+  <title id="titre">Kraken, du dépôt de job à Airflow</title>
+  <desc id="description">Le dépôt de job appelle Kraken. La CI teste et construit l’image. Sur main, elle publie l’image sur GHCR et le DAG de dev dans deployments. Après approbation, elle publie le DAG de prod pour le même digest. Sur le Mac, git-sync récupère les deux DAG. Airflow demande à Docker de lancer l’image à l’heure prévue. Les stations ont un volume de sortie distinct par environnement.</desc>
+  <style>
+    text { font-family: Inter, -apple-system, "Helvetica Neue", Arial, sans-serif; fill: #192b3a }
+    .section { font-size: 15px; font-weight: 700; fill: #44566d }
+    .title { font-size: 23px; font-weight: 700; letter-spacing: -.5px }
+    .body { font-size: 16px; fill: #344c5e }
+    .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 14px; fill: #33475b }
+    .tag { font-size: 14px; font-weight: 700 }
+    .wire { fill: none; stroke: #536b80; stroke-width: 2; stroke-linejoin: round }
+    .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L7 4L1 7" fill="none" stroke="#536b80" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  </defs>
+
+  <rect x="1" y="1" width="638" height="742" rx="18" fill="#fbfcfd" stroke="#c9d4db"/>
+  <rect x="15" y="15" width="610" height="422" rx="13" fill="#eef0f9"/>
+  <text x="34" y="43" class="section">GitHub</text>
+  <g transform="translate(36 57)">
+    <rect width="568" height="71" rx="10" fill="#ffffff" stroke="#c5ccdf"/>
+    <rect x="15" y="15" width="40" height="40" rx="9" fill="#eeeafb"/>
+    <g transform="translate(23 23)" class="icon" color="#62499a">
+      <path d="M7 5v14m1-8c5 0 9-2 9-6"/><circle cx="7" cy="4" r="2.4" fill="#eeeafb"/><circle cx="7" cy="20" r="2.4" fill="#eeeafb"/><circle cx="17" cy="4" r="2.4" fill="#eeeafb"/>
+    </g>
+    <text x="70" y="31" class="title">Dépôt du job</text>
+    <text x="70" y="54" class="body">Son fichier ci.yml appelle le workflow de Kraken.</text>
+  </g>
+  <path class="wire" d="M320 129v23" marker-end="url(#arrow)"/>
+  <g transform="translate(36 155)">
+    <rect width="568" height="111" rx="10" fill="#ffffff" stroke="#c5ccdf"/>
+    <rect x="15" y="15" width="40" height="40" rx="9" fill="#eeeafb"/>
+    <g transform="translate(23 23)" class="icon" color="#62499a"><rect x="1" y="3" width="22" height="17" rx="3"/><path d="m6 8 3 3-3 3m6 0h5"/></g>
+    <text x="70" y="33" class="title">Kraken · GitHub Actions</text>
+    <text x="70" y="57" class="body">Détecte le type, teste le job et construit l’image.</text>
+    <path d="M15 70h538" stroke="#dce1ec"/>
+    <text x="17" y="96" class="tag" style="fill:#61498d">GHCR</text>
+    <text x="70" y="96" class="body">Sur main, publie l’image avec le SHA du commit.</text>
+  </g>
+  <path class="wire" d="M166 267v47" marker-end="url(#arrow)"/>
+  <text x="190" y="297" class="section">Dépôt deployments</text>
+  <g transform="translate(36 317)">
+    <rect width="262" height="94" rx="10" fill="#e1f4ef" stroke="#94c9bc"/>
+    <text x="16" y="26" class="tag" style="fill:#136a57">Automatique</text>
+    <text x="16" y="54" class="title">DAG dev</text>
+    <text x="16" y="78" class="mono">dags/dev/&lt;job&gt;-dev.py</text>
+  </g>
+  <path class="wire" d="M300 364h39" marker-end="url(#arrow)"/>
+  <g transform="translate(342 317)">
+    <rect width="262" height="94" rx="10" fill="#faecd8" stroke="#d8b27d"/>
+    <text x="16" y="26" class="tag" style="fill:#825419">Même image après approbation</text>
+    <text x="16" y="54" class="title">DAG prod</text>
+    <text x="16" y="78" class="mono">dags/prod/&lt;job&gt;-prod.py</text>
+  </g>
+  <rect x="15" y="463" width="610" height="266" rx="13" fill="#ecf3f4"/>
+  <path class="wire" d="M167 411v38h306v-38m-153 38v48" marker-end="url(#arrow)"/>
+  <text x="34" y="490" class="section">Mac · Docker Desktop</text>
+  <g transform="translate(36 500)">
+    <rect width="568" height="91" rx="10" fill="#ffffff" stroke="#bed0d1"/>
+    <rect x="15" y="16" width="40" height="40" rx="9" fill="#e0eeef"/>
+    <g transform="translate(23 24)" class="icon" color="#286770"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></g>
+    <text x="70" y="32" class="title">Airflow</text>
+    <text x="70" y="56" class="body">git-sync récupère les DAG toutes les 30 secondes.</text>
+    <text x="70" y="77" class="body">À l’heure prévue, Docker lance l’image GHCR au digest validé.</text>
+  </g>
+  <path class="wire" d="M320 591v30" marker-end="url(#arrow)"/>
+  <g transform="translate(36 624)">
+    <rect width="568" height="85" rx="10" fill="#ffffff" stroke="#bed0d1"/>
+    <text x="16" y="26" class="section">Volumes des stations</text>
+    <circle cx="21" cy="48" r="4" fill="#237e69"/><text x="35" y="53" class="mono">dev   · kraken-&lt;job&gt;-dev-output</text>
+    <circle cx="21" cy="69" r="4" fill="#a96c27"/><text x="35" y="74" class="mono">prod · kraken-&lt;job&gt;-output-prod</text>
+  </g>
+</svg>

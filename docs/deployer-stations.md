@@ -1,33 +1,61 @@
-# Déployer le job des stations
+# Déployer un job avec Kraken
 
-1. Dans `stations-python`, une PR lance la détection, la validation de `kraken.yml`, Ruff, pytest et la construction de l’image. Le rapport `junit` se télécharge depuis le run GitHub Actions.
-2. Une fois la PR fusionnée, la CI refait ces contrôles et publie l’image sur GHCR avec le SHA du commit de `main`. Le job utilise le Dockerfile Python de Kraken et embarque son propre code et son CSV.
-3. La CI traduit le manifeste en DAG et pousse `stations-python.py` dans `deployments/main` avec sa clé SSH. Le DAG contient le tag exact de l’image.
-4. Sur le Mac, Docker Desktop doit tourner. Depuis le dépôt `kraken`, lancer `docker compose -f airflow/docker-compose.yml up -d --build`. Le service `git-sync` surveille `deployments/main` toutes les 30 secondes. Airflow charge le DAG et le planifie automatiquement. [Airflow local](http://localhost:8080)
+## Brancher un dépôt
 
-Le manifeste des stations prévoit un run quotidien à **6 h UTC**. En cas d’échec, Airflow peut réessayer deux fois, à cinq minutes d’intervalle. Chaque tentative dispose de trente minutes.
+1. Reprends `.github/workflows/ci.yml` des stations. Il appelle Kraken sur les push et les PR et transmet les deux secrets de déploiement par leur nom. [Workflow des stations](https://github.com/pierrelepottier-kraken/stations-python/blob/main/.github/workflows/ci.yml)
+2. Protège `main` avec une PR et les contrôles obligatoires `kraken / lint-test` et `kraken / build-push`.
+3. Pour planifier le job dans Airflow, ajoute `kraken.yml` à sa racine. Sans manifeste, une fusion sur `main` publie simplement l’image.
 
-Pour choisir où le job écrit son Parquet, modifier `env.OUTPUT_DIR` dans le `kraken.yml` des stations. Donner un dossier absolu du conteneur réservé aux résultats, par exemple `/resultats`. La recette Python de Kraken prépare ce dossier dans l’image. À chaque run, Airflow demande à Docker d’y monter le volume `kraken-stations-python-output` avant de lancer le job. Le volume garde son nom et son contenu quand le chemin change. Chaque run réussi remplace `stations.parquet`.
+Voici le manifeste de `stations-python`.
 
-Si un autre job Python utilise un Dockerfile indépendant des images Kraken, sa recette reçoit le même argument de build `KRAKEN_OUTPUT_DIR`. Elle doit y préparer un dossier accessible en écriture à son utilisateur.
-
-## Vérifier une exécution
-
-- Dans Airflow, ouvrir `stations-python`, puis le run et les logs de la tâche `run_job`. Le tag de l’image correspond au commit du job. La ligne `Written:` indique le chemin du Parquet dans le dossier choisi.
-- Pour lire le fichier sur le Mac après le run, lancer ces commandes depuis le dépôt `stations-python`. Utiliser le SHA affiché par le run si `HEAD` a avancé.
-
-```bash
-sha=$(git rev-parse HEAD)
-docker run --rm --entrypoint python \
-  -v kraken-stations-python-output:/resultat:ro \
-  "ghcr.io/pierrelepottier-kraken/stations-python:$sha" \
-  -c 'import pandas as pd; d = pd.read_parquet("/resultat/stations.parquet"); print(d[["name", "fill_rate", "status"]].to_string(index=False))'
+```yaml
+schedule: '0 6 * * *'     # tous les jours à 6 h UTC
+retries: 2                # nouvelles tentatives, défaut 0
+retry_delay_minutes: 5    # attente entre deux tentatives, défaut 5
+timeout_minutes: 30       # limite par tentative, défaut 60
+env:
+  OUTPUT_DIR: /job/output
 ```
 
-Avec le CSV du lab, on retrouve sept stations. Quinconces est vide, Gare Saint-Jean est pleine et Mériadeck est écartée car sa capacité est nulle.
+Seul `schedule` est obligatoire. `env` contient des valeurs non secrètes et vaut `{}` par défaut. Quand `OUTPUT_DIR` est renseigné, Kraken y monte le volume de l’environnement. Un Dockerfile Python personnalisé doit préparer ce dossier en écriture pour son utilisateur avec l’argument de build `KRAKEN_OUTPUT_DIR`.
 
-Le dépôt s’appelait `kraken-bootstrap` lors du premier déploiement. Le commit `7a0e95b` permet de retrouver le rapport des cinq tests et le DAG publié sous ce nom. [Run GitHub Actions](https://github.com/pierrelepottier-kraken/stations-python/actions/runs/46308496359) · [Rapport JUnit](https://github.com/pierrelepottier-kraken/stations-python/actions/runs/46308496359/artifacts/15328699052) · [DAG publié par la CI](https://github.com/pierrelepottier-kraken/deployments/blob/168820d88cbd928752345d94dd7996a6d9abf87f/kraken-bootstrap.py)
+## Configurer les deux clés
 
-## Revenir à la version précédente
+Dans `deployments → Settings → Deploy keys`, autorise les deux clés publiques en écriture. Dans chaque dépôt de job à déployer, place chaque clé privée au bon endroit.
 
-Dans `deployments`, ouvrir une PR avec un `git revert` du commit de déploiement à annuler. Après fusion, `git-sync` récupère l’ancienne définition. Si le job avait déjà été déployé, le prochain run utilise le SHA d’image précédent. Le Parquet est mis à jour lorsqu’un run aboutit.
+| Cible Airflow | Secret GitHub | Qui déclenche le déploiement ? |
+|---|---|---|
+| Dev | `KRAKEN_DEPLOY_KEY` dans **Settings → Secrets and variables → Actions** | La CI, automatiquement sur `main`. |
+| Prod | `KRAKEN_PROD_DEPLOY_KEY` dans **Settings → Environments → prod → Environment secrets** | Le reviewer approuve la promotion dans Actions. |
+
+Seule la prod utilise un environnement GitHub protégé. Limite-le à `main`, active **Required reviewers** et désactive le contournement administrateur. En solo, sélectionne ton compte et laisse **Prevent self-review** décoché.
+
+Après la fusion, tu peux ouvrir le Parquet de dev. Pendant ce contrôle, le déploiement prod attend et Airflow continue à utiliser la version déjà en prod. Ton approbation autorise le job de promotion à démarrer et à recevoir sa clé. Les deux clés SSH peuvent écrire dans tout le dépôt `deployments`. C’est le workflow qui dirige chaque publication vers son dossier. [Règles des environnements GitHub](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+
+## Vérifier dev, puis promouvoir
+
+1. Démarre Docker Desktop. Depuis `kraken`, lance `docker compose -f airflow/docker-compose.yml up -d --build`.
+2. Fusionne une PR verte du job. Sur `main`, Kraken publie l’image, puis écrit le DAG dans `deployments/dags/dev/`. Dans Airflow, ouvre `stations-python-dev`, puis le run et les logs de `run_job`. Le tag `commit:<sha>` permet de retrouver la version. [Airflow local](http://localhost:8080)
+3. Contrôle le Parquet de dev. Dans le run GitHub Actions, choisis **Review deployments → prod → Approve and deploy**. Kraken vérifie que le commit est encore en tête de `main` et que dev utilise le même digest. La CI publie alors `dags/prod/stations-python-prod.py`. Airflow le récupère au prochain passage de `git-sync`.
+
+Dans **Docker Desktop → Volumes**, ouvre le volume voulu, puis **Data → stations.parquet**.
+
+| DAG Airflow | Volume Docker |
+|---|---|
+| `stations-python-dev` | `kraken-stations-python-dev-output` |
+| `stations-python-prod` | `kraken-stations-python-output-prod` |
+
+Les anciens volumes `kraken-stations-<type>-output` conservent une copie des résultats au moment de la migration. Les nouveaux runs de prod écrivent dans les volumes suffixés `-prod`. Le CSV Python du lab donne sept stations. Les templates du prof sans `OUTPUT_DIR` gardent leurs artefacts de CI dans Actions. Leurs fichiers produits dans Airflow disparaissent avec le conteneur après un run réussi.
+
+Pour lire le fichier sur le Mac, copie la référence complète de la ligne `image=` du DAG choisi.
+
+```sh
+image='COLLER_LA_REFERENCE_DU_DAG'
+volume=kraken-stations-python-dev-output
+docker run --rm --entrypoint python -v "$volume:/resultat:ro" "$image" \
+  -c 'import pandas as pd; print(pd.read_parquet("/resultat/stations.parquet")[["name", "fill_rate", "status"]])'
+```
+
+## Rollback
+
+Dans le **dépôt source du job**, crée une branche depuis `main` à jour et lance `git revert <sha-du-changement>`. Fusionne la PR verte. La CI rétablit le code ou l’horaire avec **le nouveau SHA du revert**. Vérifie dev et approuve prod. Une modification faite uniquement dans `deployments` serait écrasée au prochain déploiement du job.
