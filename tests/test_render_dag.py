@@ -83,6 +83,20 @@ class ManifestTests(unittest.TestCase):
                 ast.parse(dag)
                 self.assertIn(f"Mount(target=literal({build_dir!r}), source='kraken-stations-output'", dag)
 
+    def test_dev_and_prod_use_identical_immutable_image_but_separate_volumes(self):
+        manifest = self.manifest({"schedule": "0 6 * * *", "env": {"OUTPUT_DIR": "/job/output"}})
+        image = IMAGE + "@sha256:" + "b" * 64
+        for stage, volume in (("dev", "kraken-stations-dev-output"), ("prod", "kraken-stations-output")):
+            with self.subTest(stage=stage):
+                dag = render_dag(manifest, "stations", image, stage)
+                ast.parse(dag)
+                self.assertIn(f"image={image!r}", dag)
+                self.assertIn(f"dag_id='stations-{stage}'", dag)
+                self.assertIn(f"source={volume!r}", dag)
+                self.assertIn(repr(["kraken", stage, "commit:" + "a" * 40]), dag)
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    render_dag(manifest, "stations", IMAGE, stage)
+
     def test_cli_rejects_floating_image_without_replacing_the_dag(self):
         self.path.write_text('schedule: "0 6 * * *"\n', encoding="utf-8")
         output = self.path.with_suffix(".py")

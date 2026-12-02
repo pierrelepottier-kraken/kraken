@@ -1,0 +1,52 @@
+name: Publier le DAG Kraken
+description: Génère le DAG de l’environnement avec l’image publiée par le build.
+inputs:
+  stage:
+    description: Environnement de déploiement (dev ou prod).
+    required: true
+  image:
+    description: Référence GHCR avec le tag du commit et le digest multiarchitecture.
+    required: true
+  deploy-key:
+    description: Clé SSH de l’environnement en écriture sur deployments.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: '3.12'
+    - name: Générer le DAG
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        STAGE: ${{ inputs.stage }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        platform=$(cd "$ACTION_DIR/../../.." && pwd)
+        python -m pip install -r "$platform/scripts/requirements-deploy.txt"
+        job=${GITHUB_REPOSITORY#*/}
+        python "$platform/scripts/render_dag.py" render "$GITHUB_WORKSPACE/kraken.yml" \
+          --job "$job" --stage "$STAGE" --image "$IMAGE" --output "$RUNNER_TEMP/$job-$STAGE.py"
+    - name: Vérifier la révision et publier dans deployments
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        STAGE: ${{ inputs.stage }}
+        KRAKEN_DEPLOY_KEY: ${{ inputs.deploy-key }}
+      run: |
+        : "${KRAKEN_DEPLOY_KEY:?Clé de déploiement absente pour cet environnement.}"
+        head=$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin refs/heads/main | cut -f1)
+        if [[ "$head" != "$GITHUB_SHA" ]]; then
+          echo "Le commit $GITHUB_SHA a été remplacé sur main. Déploiement $STAGE refusé." >&2
+          exit 1
+        fi
+        platform=$(cd "$ACTION_DIR/../../.." && pwd)
+        job=${GITHUB_REPOSITORY#*/}
+        bash "$platform/scripts/publish_dag.sh" "$RUNNER_TEMP/$job-$STAGE.py" \
+          "git@github.com:$GITHUB_REPOSITORY_OWNER/deployments.git" "$GITHUB_SHA" "$STAGE"
