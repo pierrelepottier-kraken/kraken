@@ -63,7 +63,8 @@ def render_dag(manifest: dict, job: str, image: str, stage: str | None = None) -
     output_dir = manifest["env"].get("OUTPUT_DIR")
     if output_dir is not None:
         imports = "from docker.types import Mount\n"
-        volume = f"kraken-{job}-dev-output" if stage == "dev" else f"kraken-{job}-output"
+        suffix = {None: "output", "dev": "dev-output", "prod": "output-prod"}[stage]
+        volume = f"kraken-{job}-{suffix}"
         mount = f'        mounts=[Mount(target=literal({output_dir!r}), source={volume!r}, type="volume")],\n'
 
     return f'''# Généré par Kraken à partir du manifeste du dépôt {job}.
