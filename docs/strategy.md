@@ -1,16 +1,16 @@
 # Mes choix pour Kraken
 
-**GitHub Actions pour la CI**
+**GitHub Actions**
 
-- Je connais déjà GitHub et je vois les résultats des tests directement dans ma PR. Le job des stations appelle le workflow de `kraken`, donc si je change une règle, je la change à un seul endroit. [Tests des images](https://github.com/pierrelepottier-kraken/kraken/actions/runs/46280510274)
-- Avec Jenkins, je pourrais aussi partager la CI entre les dépôts, mais j’aurais un serveur de plus à installer et à maintenir. [Doc Jenkins](https://www.jenkins.io/doc/book/pipeline/shared-libraries/)
+- Je connais déjà GitHub. Je vois le résultat des tests dans ma PR, et mes dépôts appellent tous le même workflow. Une règle de CI se change dans Kraken. [Workflow partagé](../.github/workflows/kraken.yml)
+- Jenkins permet aussi de partager la CI, mais j’aurais un serveur de plus à installer et à maintenir. [Doc Jenkins](https://www.jenkins.io/doc/book/pipeline/shared-libraries/)
 
-**Airflow pour lancer les jobs**
+**Airflow**
 
-- Je garde le DAG du lab comme point de départ. Il prévoit déjà de lancer les stations à 6 h et de réessayer si le job échoue. [DAG des stations](https://github.com/pierrelepottier-kraken/kraken/blob/0d1b04e1777fdb594369aea35e8c54fa0e40ead7/airflow/dags/kraken_bootstrap.py)
-- Dagster, pourquoi pas si plusieurs jobs dépendent un jour de `stations.parquet`. Mais on est partis sur Airflow dès le début et je ne connais pas encore Dagster. Changer maintenant, ce serait apprendre un nouvel outil et refaire la planification du lab. [Doc Dagster](https://docs.dagster.io/guides/build/assets/defining-assets)
+- Je reprends le planning et les retries du lab. Si je veux lancer les stations plus tôt, je change l’horaire dans le manifeste. La CI génère les deux DAG. [Manifeste des stations](https://github.com/pierrelepottier-kraken/stations-python/blob/main/kraken.yml)
+- Dagster, pourquoi pas si plusieurs jobs dépendent un jour du Parquet. Pour ce projet, on est partis sur Airflow dès le début. Je devrais apprendre Dagster et refaire la planification. [Doc Dagster](https://docs.dagster.io/guides/build/assets/defining-assets)
 
 **En solo**
 
-- Je travaille seul, donc j’ouvre une PR et j’utilise le bypass de revue pour la fusionner. Je relis le diff et j’attends que les tests obligatoires passent.
+- Je relis ma PR, j’attends les checks obligatoires et j’utilise le bypass de revue pour fusionner. Dev part automatiquement. Je vérifie le résultat dans Airflow avant d’approuver la prod.
 - J’ai quand même Codex en copilot.
