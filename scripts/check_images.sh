@@ -59,8 +59,8 @@ for mode in standalone base; do
     --volume "$PWD/tests/check_image_output.py:/verify.py:ro" \
     "$image" /verify.py "$job_type" < "$folder/${output##*/}"
 
-  if [[ "$job_type" == python ]]; then
-    volume_image="kraken-python-$mode-job:ci-volume"
+  if [[ "$job_type" == python || ( "$job_type" == dbt && "$mode" == base ) ]]; then
+    volume_image="kraken-$job_type-$mode-job:ci-volume"
     build_job "$mode" "$volume_image" --build-arg KRAKEN_OUTPUT_DIR=/resultats
     test "$(docker run --rm --entrypoint id "$volume_image" -u)" -eq 1000
     volume=$(docker volume create)
@@ -69,7 +69,7 @@ for mode in standalone base; do
       --env OUTPUT_DIR=/resultats "$volume_image"
     docker run --rm --mount "type=volume,source=$volume,target=/resultats,readonly" \
       --volume "$PWD/tests/check_image_output.py:/verify.py:ro" --entrypoint sh \
-      "$volume_image" -c 'python /verify.py python < /resultats/stations.parquet'
+      "$volume_image" -c 'python /verify.py "$1" < "/resultats/$2"' sh "$job_type" "${output##*/}"
     docker volume rm "$volume" >/dev/null
     trap - EXIT
   fi
