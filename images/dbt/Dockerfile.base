@@ -24,4 +24,17 @@ ONBUILD RUN if [ -f packages.yml ] || [ -f dependencies.yml ]; then \
       DBT_LOG_PATH=/tmp/dbt-build-logs dbt deps && rm -rf /tmp/dbt-build-logs; \
     fi
 
-CMD ["dbt", "build"]
+# Le chemin du manifeste est connu lors de la construction de l'image du job.
+ONBUILD ARG KRAKEN_OUTPUT_DIR
+ONBUILD USER root
+ONBUILD RUN set -eu; dir="${KRAKEN_OUTPUT_DIR:-}"; \
+    if [ -n "$dir" ]; then \
+        [ "$(/usr/bin/realpath -m -- "$dir")" = "$dir" ] || { echo "Chemin de sortie invalide : $dir" >&2; exit 1; }; \
+        if [ ! -e "$dir" ]; then /usr/bin/install -d -o app -g app -- "$dir"; fi; \
+        if [ -z "$(/usr/bin/find "$dir" -maxdepth 0 -type d -user app -perm -0700 -empty -print)" ]; then \
+            echo "Le dossier de sortie doit être vide et accessible à app : $dir" >&2; exit 1; \
+        fi; \
+    fi
+ONBUILD USER app
+
+CMD ["sh", "-c", "if [ -n \"${OUTPUT_DIR:-}\" ]; then export DBT_TARGET_PATH=\"$OUTPUT_DIR\"; fi; exec dbt build"]
