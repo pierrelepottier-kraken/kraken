@@ -55,7 +55,7 @@ jobs:
         run: |
           just install
           just lint
-          just test
+          PYTEST_ADDOPTS=--ignore=tests/test_quality.py just test
       - name: Vérifier le job Python sans justfile
         if: steps.job.outputs.kind == 'python' && hashFiles('justfile') == ''
         run: |
@@ -63,13 +63,23 @@ jobs:
           if [[ -f requirements-dev.txt ]]; then requirements+=(-r requirements-dev.txt); fi
           python -m pip install ruff pytest "${requirements[@]}"
           python -m ruff check .
-          python -m pytest -q --junitxml=reports/junit.xml
-      - name: Conserver le rapport de tests
-        if: ${{ !cancelled() && steps.job.outputs.kind == 'python' && hashFiles('reports/junit.xml') != '' }}
+          python -m pytest -q --ignore=tests/test_quality.py --junitxml=reports/junit.xml
+      - name: Vérifier la qualité des données
+        if: steps.job.outputs.kind == 'python'
+        run: |
+          if [[ ! -f tests/test_quality.py ]]; then
+            echo "Pas de porte qualité"
+            exit 0
+          fi
+          interpreter=python
+          if [[ -f justfile && -x .venv/bin/python ]]; then interpreter=.venv/bin/python; fi
+          "$interpreter" -m pytest -q tests/test_quality.py --junitxml=reports/junit-quality.xml
+      - name: Conserver les rapports de tests
+        if: ${{ !cancelled() && steps.job.outputs.kind == 'python' && hashFiles('reports/junit*.xml') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit
-          path: reports/junit.xml
+          path: reports/junit*.xml
       - name: Vérifier le job dbt ou notebook
         id: data
         if: steps.job.outputs.kind == 'dbt' || steps.job.outputs.kind == 'notebook'
