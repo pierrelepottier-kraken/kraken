@@ -6,6 +6,8 @@
 2. Protège `main` avec une PR et les contrôles obligatoires `kraken / lint-test` et `kraken / build-push`.
 3. Pour planifier le job dans Airflow, ajoute `kraken.yml` à sa racine. Sans manifeste, une fusion sur `main` publie simplement l’image.
 
+Pour contrôler les données d’un job Python, ajoute les tests dans `tests/test_quality.py`. Kraken les lance après les tests unitaires. Si un contrôle échoue, `kraken / lint-test` bloque la fusion. Le rapport `junit-quality.xml` reste disponible dans **Actions → run → Artifacts → junit**.
+
 Voici le manifeste de `stations-python`.
 
 ```yaml
